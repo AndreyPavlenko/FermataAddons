@@ -1,0 +1,37 @@
+{
+  "id": "youtube",
+  "api": 1,
+  "name": "YouTube",
+  "description": "YouTube with ad skipping, SponsorBlock, best quality selection and background playback.",
+  "version": "1.1.0",
+  "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
+  "icon": "icon.xml",
+  "site": {
+    "entry": "https://m.youtube.com/",
+    "origins": ["*.youtube.com"],
+    "scripts": ["player.js", "sponsorblock.js"]
+  },
+  "hosts": ["sponsor.ajay.app"],
+  "settings": [
+    { "key": "autoHighestQuality", "type": "bool", "title": "Highest video quality", "default": true },
+    { "key": "skipAds", "type": "bool", "title": "Skip ads", "default": true },
+    { "key": "backgroundPlay", "type": "bool", "title": "Play in background", "default": false },
+    {
+      "key": "sponsorBlock", "type": "multi", "title": "SponsorBlock: skip",
+      "options": ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook", "music_offtopic", "filler"],
+      "default": []
+    }
+  ],
+  "tools": [
+    {
+      "name": "search",
+      "description": "Search on YouTube. The results are shown to the user, not returned.",
+      "parameters": {
+        "type": "object",
+        "properties": { "query": { "type": "string", "description": "Search text." } },
+        "required": ["query"]
+      },
+      "url": "https://m.youtube.com/results?search_query={query}"
+    }
+  ]
+}

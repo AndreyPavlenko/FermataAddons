@@ -1,0 +1,14 @@
+{
+  "id": "zdf",
+  "api": 1,
+  "name": "ZDF Mediathek",
+  "description": "ZDF Mediathek: German public TV shows, films and live streams.",
+  "version": "1.4.0",
+  "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
+  "icon": "icon.xml",
+  "site": {
+    "entry": "https://www.zdf.de/",
+    "origins": ["www.zdf.de"],
+    "scripts": ["zdf.js"]
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "id": "kinowatch",
+  "api": 1,
+  "name": "kino.watch",
+  "description": "Movies and series from kino.watch.",
+  "version": "1.6.0",
+  "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
+  "icon": "icon.xml",
+  "site": {
+    "entry": "https://kino.watch/",
+    "origins": ["kino.watch"],
+    "scripts": ["kino.js"]
+  },
+  "home": { "refresh": "https://kino.watch/" },
+  "tools": [
+    {
+      "name": "catalog",
+      "description": "Find kino.watch videos by catalog filters. Text filters take the Russian name shown on the site or its code; a unique part of the name works too; an unknown value fails with the valid options. Returns { pages, items: [{ id, title, original, ratings: { kw (site users), kinopoisk, imdb }, flags (CC, AC3, 4K...) }] }. Show an item to the user with kinowatch_open.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "enum": ["movie", "serial", "3d", "anime", "concert", "documovie", "docuserial", "tvshow"], "description": "Section: movies, series, 3D movies, anime, concerts, documentary movies, documentary series, TV shows." },
+          "genre": { "type": "string", "description": "Genre, e.g. Комедия, Драма, Мультфильм, Ужасы." },
+          "country": { "type": "string", "description": "Country, e.g. США, Россия, Франция." },
+          "lang": { "type": "string", "description": "Audio language, e.g. Русский, Английский, or the ISO 639-2 code: rus, eng." },
+          "subtitle": { "type": "string", "description": "Subtitle language, e.g. Английские, or the ISO 639-2 code: eng. Movie sections only." },
+          "voiceType": { "type": "string", "enum": ["-1", "1", "2", "3", "4", "5", "6", "7"], "description": "Translation type: -1 unknown, 1 dubbing, 2 multi-voice, 3 two-voice, 4 single-voice, 5 author's, 6 original, 7 neural network." },
+          "voiceAuthor": { "type": "string", "description": "Translation studio or author, e.g. LostFilm, Кубик в Кубе." },
+          "finished": { "type": "string", "enum": ["n", "y"], "description": "Series status: n on air, y finished. Series sections only." },
+          "age": { "type": "string", "enum": ["0", "6", "12", "16", "18"], "description": "Age rating: 0+, 6+, 12+, 16+, 18+." },
+          "years": { "type": "object", "properties": { "from": { "type": "integer" }, "to": { "type": "integer" } }, "description": "Release years, inclusive; omit a bound for an open range." },
+          "kinopoisk": { "type": "object", "properties": { "from": { "type": "number" }, "to": { "type": "number" } }, "description": "Kinopoisk rating range, 0 to 10." },
+          "imdb": { "type": "object", "properties": { "from": { "type": "number" }, "to": { "type": "number" } }, "description": "IMDb rating range, 0 to 10." },
+          "quality": { "type": "string", "enum": ["hd", "4k"], "description": "Only videos in HD or in 4K." },
+          "ac3": { "type": "boolean", "description": "Only videos with AC3 audio." },
+          "noadvert": { "type": "boolean", "description": "Only videos without ads." },
+          "order": { "type": "string", "enum": ["updated", "watchers", "added", "votes", "views", "kinopoisk", "imdb"], "description": "Sort: updated (default) recently updated, watchers popular (series only), added newest, votes site rating, views most viewed, kinopoisk or imdb rating." },
+          "period": { "type": "string", "enum": ["all", "day", "week", "month", "quarter"], "description": "Period: all time (default), last day, week, month or quarter." },
+          "page": { "type": "integer", "minimum": 1, "description": "Result page, default 1." }
+        },
+        "required": ["type"]
+      },
+      "url": "https://kino.watch/{type}",
+      "handler": "background"
+    },
+    {
+      "name": "search",
+      "description": "Search kino.watch videos by title or person name. Returns [{ id, title, original, ratings: { kw (site users), kinopoisk, imdb }, flags }]. Show an item to the user with kinowatch_open.",
+      "parameters": {
+        "type": "object",
+        "properties": { "query": { "type": "string", "description": "Title or name." } },
+        "required": ["query"]
+      },
+      "url": "https://kino.watch/item/search?query={query}",
+      "handler": "background"
+    },
+    {
+      "name": "open",
+      "description": "Open the kino.watch page of a video found by kinowatch_catalog or kinowatch_search, where the user can play it.",
+      "parameters": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "The video id." } },
+        "required": ["id"]
+      },
+      "url": "https://kino.watch/item/view/{id}"
+    }
+  ]
+}

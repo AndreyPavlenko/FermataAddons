@@ -1,0 +1,13 @@
+{
+  "id": "hello-media",
+  "api": 1,
+  "name": "Hello media",
+  "description": "Example: a bundled app, a background media provider and home rows.",
+  "version": "1.1.0",
+  "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
+  "icon": "icon.xml",
+  "app": { "entry": "index.html" },
+  "background": "bg.js",
+  "media": {},
+  "home": {}
+}
