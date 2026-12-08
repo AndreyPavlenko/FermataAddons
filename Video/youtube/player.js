@@ -15,6 +15,10 @@
   let fsKey = null;
   let fsTryKey = null;
   let fsTries = 0;
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  let pinch = null;
 
   const bg = () => !!settings.backgroundPlay;
   const hiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
@@ -88,7 +92,175 @@
 
   const requestFs = el => el ? el.requestFullscreen() : Promise.reject(new Error('no element'));
 
-  document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) fsKey = videoId(); });
+  const playerContainer = () => {
+    const fs = document.fullscreenElement;
+    if (fs && (!video || fs.contains(video))) return fs;
+    return (video && (video.closest('#player-container-id') || video.closest('#movie_player, #shorts-player, .html5-video-player'))) || ytPlayer();
+  };
+
+  // A stylesheet with CSS vars on <html>, unlike inline video styles, survives YouTube rewriting the video style.
+  const ensureStyle = () => {
+    if (document.getElementById('__fermata_yt_zoom')) return;
+    const s = document.createElement('style');
+    s.id = '__fermata_yt_zoom';
+    s.textContent = `
+      video[data-fermata-zoom] {
+        transform-origin: center center !important;
+        transform: translate(var(--fermata-pan-x, 0px), var(--fermata-pan-y, 0px)) scale(var(--fermata-zoom, 1)) !important;
+      }
+      html[data-fermata-zoom] .html5-video-container {
+        overflow: visible !important;
+      }`;
+    (document.head || document.documentElement).appendChild(s);
+  };
+
+  const applyZoom = () => {
+    const html = document.documentElement;
+    const r = html.style;
+    if (zoom <= 1) {
+      html.removeAttribute('data-fermata-zoom');
+      document.querySelectorAll('video[data-fermata-zoom]').forEach(v => v.removeAttribute('data-fermata-zoom'));
+      ['--fermata-zoom', '--fermata-pan-x', '--fermata-pan-y'].forEach(p => r.removeProperty(p));
+      return;
+    }
+    ensureStyle();
+    html.setAttribute('data-fermata-zoom', '1');
+    r.setProperty('--fermata-zoom', zoom);
+    r.setProperty('--fermata-pan-x', panX + 'px');
+    r.setProperty('--fermata-pan-y', panY + 'px');
+    if (video) video.setAttribute('data-fermata-zoom', '1');
+  };
+
+  const resetZoom = () => {
+    if (zoom === 1 && panX === 0 && panY === 0) return;
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    pinch = null;
+    applyZoom();
+  };
+
+  const clampPan = (x, y, s) => {
+    const c = playerContainer();
+    const cw = (c && c.clientWidth) || (video && video.offsetWidth) || 0;
+    const ch = (c && c.clientHeight) || (video && video.offsetHeight) || 0;
+    const vw = (video && video.offsetWidth) || cw;
+    const vh = (video && video.offsetHeight) || ch;
+    const mx = Math.max(0, (vw * s - cw) / 2);
+    const my = Math.max(0, (vh * s - ch) / 2);
+    return [Math.max(-mx, Math.min(mx, x)), Math.max(-my, Math.min(my, y))];
+  };
+
+  const touchSpan = t => {
+    const dx = t[0].clientX - t[1].clientX;
+    const dy = t[0].clientY - t[1].clientY;
+    return {
+      dist: Math.hypot(dx, dy),
+      mx: (t[0].clientX + t[1].clientX) / 2,
+      my: (t[0].clientY + t[1].clientY) / 2,
+    };
+  };
+
+  // The whole pinch lifecycle, including trailing 1-finger events, is hidden from YouTube, which resets zoom on them.
+  let pinching = false;
+  let pinchEndAt = 0;
+  let canceling = false;
+  const pointers = new Map();
+  const swallow = e => {
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const opts = { capture: true, passive: false };
+
+  // Cancel the 1-finger touch/pointer gesture YouTube saw before finger 2 landed, or its long-press timer fires 2x speed.
+  const cancelYoutube = e => {
+    const changed = new Set(Array.from(e.changedTouches, t => t.identifier));
+    const prior = Array.from(e.touches).filter(t => !changed.has(t.identifier));
+    const active = Array.from(pointers.values());
+    pointers.clear();
+    const fallback = playerContainer() || video || document;
+    canceling = true;
+    try {
+      if (prior.length && typeof TouchEvent === 'function') {
+        try {
+          const target = prior[0].target && prior[0].target.isConnected ? prior[0].target : fallback;
+          target.dispatchEvent(new TouchEvent('touchcancel', {
+            bubbles: true, cancelable: false, composed: true,
+            touches: [], targetTouches: [], changedTouches: prior,
+          }));
+        } catch (err) {}
+      }
+      if (typeof PointerEvent === 'function') {
+        active.forEach(p => {
+          const target = p.target && p.target.isConnected ? p.target : fallback;
+          target.dispatchEvent(new PointerEvent('pointercancel', {
+            bubbles: true, cancelable: false, composed: true,
+            pointerId: p.pointerId, pointerType: p.pointerType, isPrimary: p.isPrimary,
+            clientX: p.clientX, clientY: p.clientY,
+          }));
+        });
+      }
+    } finally {
+      canceling = false;
+    }
+  };
+
+  window.addEventListener('touchstart', e => {
+    if (canceling) return;
+    if (e.touches.length === 2 && video && (pinching || playerContainer()?.contains(e.target))) {
+      swallow(e);
+      if (!pinching) cancelYoutube(e);
+      const s = touchSpan(e.touches);
+      pinch = { dist: s.dist || 1, mx: s.mx, my: s.my, zoom, panX, panY };
+      pinching = true;
+    } else if (pinching) swallow(e);
+  }, opts);
+
+  window.addEventListener('touchmove', e => {
+    if (pinching) swallow(e);
+    if (!pinch || e.touches.length !== 2 || !video) return;
+    const s = touchSpan(e.touches);
+    zoom = Math.max(1, Math.min(8, pinch.zoom * (s.dist / pinch.dist)));
+    [panX, panY] = clampPan(pinch.panX + (s.mx - pinch.mx), pinch.panY + (s.my - pinch.my), zoom);
+    applyZoom();
+  }, opts);
+
+  const endPinch = e => {
+    if (canceling) return;
+    if (pinching) swallow(e);
+    const cancel = e.type === 'touchcancel';
+    if (cancel || e.touches.length < 2) {
+      pinch = null;
+      if (zoom <= 1.03) resetZoom();
+    }
+    if (pinching && (cancel || e.touches.length === 0)) {
+      pinching = false;
+      pinchEndAt = Date.now();
+    }
+  };
+  ['touchend', 'touchcancel'].forEach(t => window.addEventListener(t, endPinch, opts));
+  window.addEventListener('pointerdown', e => {
+    if (canceling) return;
+    if (pinching) return swallow(e);
+    if (e.pointerType === 'touch') pointers.set(e.pointerId, e);
+  }, opts);
+  // Trailing pointer/click events after a pinch would let YouTube toggle controls or reset zoom.
+  ['pointermove', 'pointerup', 'pointercancel', 'click'].forEach(t => window.addEventListener(t, e => {
+    if (canceling) return;
+    if (t === 'pointerup' || t === 'pointercancel') pointers.delete(e.pointerId);
+    if (pinching || Date.now() - pinchEndAt < 400) swallow(e);
+  }, opts));
+
+  const reclamp = () => {
+    if (zoom <= 1) return;
+    [panX, panY] = clampPan(panX, panY, zoom);
+    applyZoom();
+  };
+  window.addEventListener('resize', reclamp);
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) fsKey = videoId();
+    reclamp();
+  });
 
   const fullscreen = () => {
     const key = videoId();
@@ -133,6 +305,7 @@
   const attach = v => {
     if (v === attached) return;
     detach();
+    if (video && video !== v) video.removeAttribute('data-fermata-zoom');
     attached = video = v;
     if (!v.__fermata) {
       v.__fermata = true;
@@ -150,13 +323,16 @@
       v.addEventListener('error', () => { if (v.error) api.notify('Playback failed: ' + (v.error.message || v.error.code), { error: true }); });
     }
     if (!v.paused) { wasPlaying = true; unmute(v); fullscreen(); }
+    if (zoom > 1) applyZoom();
     off = api.player.attach(v, meta);
   };
 
   const findVideo = () => {
     if (attached && !attached.isConnected) detach();
-    const v = document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video');
+    const v = document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video')
+      || document.querySelector('video.html5-main-video, #player-container-id video');
     if (v) attach(v);
+    if (zoom > 1 && video && !video.hasAttribute('data-fermata-zoom')) applyZoom();
     if (settings.autoHighestQuality && !quality) highestQuality();
     skipAd();
   };
