@@ -9,9 +9,16 @@
   let off = null;
   let quality = null;
   let lastTap = 0;
+  let hiddenAt = 0;
+  let cmdPauseAt = 0;
+  let wasPlaying = false;
   let fsKey = null;
+  let fsTryKey = null;
+  let fsTries = 0;
 
   const bg = () => !!settings.backgroundPlay;
+  const hiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+  const realHidden = () => !!(hiddenDesc && hiddenDesc.get && hiddenDesc.get.call(document));
   [['hidden', false], ['visibilityState', 'visible']].forEach(([k, val]) => {
     const d = Object.getOwnPropertyDescriptor(Document.prototype, k);
     if (d && d.get) Object.defineProperty(Document.prototype, k, {
@@ -20,9 +27,33 @@
       get() { return bg() ? val : d.get.call(this); },
     });
   });
+  const resumeBg = v => {
+    if (!v || !bg() || !v.paused || v.ended) return;
+    if (Date.now() - lastTap <= 1000 || Date.now() - cmdPauseAt <= 1000) return;
+    v.play()?.catch(() => {});
+  };
+  const onHide = () => {
+    if (!bg()) return;
+    hiddenAt = Date.now();
+    if (wasPlaying && video && video.paused) setTimeout(() => resumeBg(video), 0);
+  };
   ['visibilitychange', 'webkitvisibilitychange'].forEach(e => [window, document].forEach(t =>
-    t.addEventListener(e, ev => { if (bg()) ev.stopImmediatePropagation(); }, true)));
-  ['pointerdown', 'click'].forEach(e => document.addEventListener(e, () => { lastTap = Date.now(); }, true));
+    t.addEventListener(e, ev => {
+      if (!bg()) return;
+      ev.stopImmediatePropagation();
+      if (realHidden()) onHide();
+    }, true)));
+  api.on('visible', v => {
+    if (v) {
+      if (video && !video.paused) fullscreen();
+      return;
+    }
+    fsKey = fsTryKey = null;
+    fsTries = 0;
+    if (bg()) onHide();
+    else if (video && !video.paused) video.pause();
+  });
+  ['pointerdown', 'click'].forEach(e => document.addEventListener(e, ev => { if (ev.isTrusted) lastTap = Date.now(); }, true));
 
   const ytPlayer = () => document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
 
@@ -57,17 +88,41 @@
 
   const requestFs = el => el ? el.requestFullscreen() : Promise.reject(new Error('no element'));
 
+  document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) fsKey = videoId(); });
+
   const fullscreen = () => {
     const key = videoId();
-    if (!key || key === fsKey) return;
-    fsKey = key;
-    if (location.pathname.startsWith('/shorts/') || document.fullscreenElement || Date.now() - lastTap > 5000) return;
+    if (!key || key === fsKey || location.pathname.startsWith('/shorts/') || document.fullscreenElement) return;
+    if (fsTryKey !== key) { fsTryKey = key; fsTries = 0; }
+    if (fsTries >= 3) return;
+    fsTries++;
+    const go = () => {
+      const c = (video && video.closest('#player-container-id')) || ytPlayer();
+      const b = (c || document).querySelector('button.fullscreen-icon, .ytp-fullscreen-button');
+      const fs = () => requestFs(c).catch(() => requestFs(ytPlayer())).catch(() => requestFs(video)).catch(e => api.log.w('fullscreen failed', e));
+      if (b) {
+        b.click();
+        setTimeout(() => { if (!document.fullscreenElement && fsKey !== key) fs(); }, 1500);
+      } else {
+        fs();
+      }
+    };
+    if (api.ui && typeof api.ui.fullscreen === 'function') api.ui.fullscreen(go);
+    else go();
+  };
+
+  // YouTube mutes playback started without a tap, e.g. resumed on start; a mute the user saved stays.
+  const unmute = v => {
+    if (!v.muted || lastTap || (v.__fermataUnmute || 0) >= 5) return;
+    try {
+      if (JSON.parse(JSON.parse(localStorage.getItem('yt-player-volume')).data).muted) return;
+    } catch (e) {}
+    v.__fermataUnmute = (v.__fermataUnmute || 0) + 1;
+    const u = document.querySelector('button.ytp-unmute, .ytp-unmute, button.ytm-unmute-button');
+    if (u && u.offsetParent) u.click();
     const p = ytPlayer();
-    const b = p && p.querySelector('button.fullscreen-icon, .ytp-fullscreen-button');
-    if (b) b.click();
-    setTimeout(() => {
-      if (!document.fullscreenElement) requestFs(ytPlayer()).catch(() => requestFs(video)).catch(e => api.log.w('fullscreen failed', e));
-    }, 1500);
+    if (p && typeof p.unMute === 'function') p.unMute();
+    v.muted = false;
   };
 
   const detach = () => {
@@ -81,9 +136,20 @@
     attached = video = v;
     if (!v.__fermata) {
       v.__fermata = true;
-      v.addEventListener('playing', () => { video = v; fullscreen(); });
+      v.addEventListener('playing', () => { video = v; wasPlaying = true; unmute(v); fullscreen(); });
+      v.addEventListener('volumechange', () => { if (!v.paused) unmute(v); });
+      // Android WebView pauses video natively when hidden/detached despite visibilitychange suppression.
+      v.addEventListener('pause', () => {
+        if (bg() && !v.ended && Date.now() - hiddenAt < 1500 && Date.now() - lastTap > 1000 && Date.now() - cmdPauseAt > 1000) {
+          setTimeout(() => resumeBg(v), 0);
+        } else {
+          wasPlaying = false;
+        }
+      });
+      v.addEventListener('ended', () => { wasPlaying = false; });
       v.addEventListener('error', () => { if (v.error) api.notify('Playback failed: ' + (v.error.message || v.error.code), { error: true }); });
     }
+    if (!v.paused) { wasPlaying = true; unmute(v); fullscreen(); }
     off = api.player.attach(v, meta);
   };
 
@@ -135,7 +201,12 @@
   };
 
   // The other commands are done by player.attach.
-  api.player.on('command', c => { if (c.cmd === 'next' || c.cmd === 'prev') prevNext(c.cmd === 'next'); });
+  api.player.on('command', c => {
+    if (c.cmd === 'pause' || c.cmd === 'stop') { cmdPauseAt = Date.now(); wasPlaying = false; }
+    else if (c.cmd === 'next' || c.cmd === 'prev') prevNext(c.cmd === 'next');
+  });
+  // progress arrives via evaluateJavascript, which carries user activation for fullscreen on resume.
+  api.player.on('progress', () => { if (video && !video.paused) fullscreen(); });
 
   const configure = s => {
     settings = s || {};
