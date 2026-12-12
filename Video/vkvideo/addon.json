@@ -1,0 +1,77 @@
+{
+  "id": "vkvideo",
+  "api": 1,
+  "name": "VK Video",
+  "description": "VK Video in the Fermata player: videos play in the native player, the page player is the fallback.",
+  "version": "0.4.0",
+  "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
+  "icon": "icon.xml",
+  "site": {
+    "entry": "https://m.vkvideo.ru/",
+    "origins": ["*.vkvideo.ru", "id.vk.ru", "login.vk.ru", "oauth.vk.ru", "id.vk.com", "login.vk.com", "oauth.vk.com"],
+    "scripts": ["vk.js", "keyboard.js"]
+  },
+  "settings": [
+    {
+      "key": "nativePlayer", "type": "bool", "title": "Play in the Fermata player",
+      "description": "Off: always play on the page.", "default": true
+    },
+    {
+      "key": "theme", "type": "choice", "title": "Theme",
+      "options": [
+        { "value": "fermata", "title": "As in Fermata" },
+        { "value": "dark", "title": "Dark" },
+        { "value": "site", "title": "As on the site" }
+      ],
+      "default": "fermata"
+    },
+    {
+      "key": "quality", "type": "choice", "title": "Quality",
+      "description": "By the screen: the lowest quality that covers the screen (720p on a 1280x720 car screen). Adaptive: by the connection, may load more than the screen shows. A fixed quality falls back to the next lower one, or to the adaptive stream if there is none.",
+      "options": [
+        { "value": "screen", "title": "By the screen" },
+        { "value": "auto", "title": "Adaptive" },
+        { "value": "2160", "title": "2160p" },
+        { "value": "1440", "title": "1440p" },
+        { "value": "1080", "title": "1080p" },
+        { "value": "720", "title": "720p" },
+        { "value": "480", "title": "480p" },
+        { "value": "360", "title": "360p" }
+      ],
+      "default": "screen"
+    },
+    {
+      "key": "keyboard", "type": "choice", "title": "On-screen keyboard",
+      "description": "The Android Auto keyboard has Latin letters only. This one replaces it in the fields of the site.",
+      "options": [
+        { "value": "car", "title": "On the car screen" },
+        { "value": "always", "title": "Always" },
+        { "value": "off", "title": "Off" }
+      ],
+      "default": "car"
+    },
+    {
+      "key": "keyboardLanguages", "type": "multi", "title": "Keyboard languages",
+      "description": "None chosen: the languages of Fermata and of the phone, and English.",
+      "options": [
+        { "value": "en", "title": "English" }, { "value": "ru", "title": "Русский" }, { "value": "uk", "title": "Українська" },
+        { "value": "be", "title": "Беларуская" }, { "value": "de", "title": "Deutsch" }, { "value": "fr", "title": "Français" },
+        { "value": "es", "title": "Español" }, { "value": "it", "title": "Italiano" }, { "value": "pt", "title": "Português" },
+        { "value": "pl", "title": "Polski" }, { "value": "cs", "title": "Čeština" }, { "value": "tr", "title": "Türkçe" }
+      ],
+      "default": []
+    }
+  ],
+  "tools": [
+    {
+      "name": "search",
+      "description": "Search on VK Video. The results are shown to the user, not returned.",
+      "parameters": {
+        "type": "object",
+        "properties": { "query": { "type": "string", "description": "Search text." } },
+        "required": ["query"]
+      },
+      "url": "https://m.vkvideo.ru/?action=search&q={query}"
+    }
+  ]
+}
