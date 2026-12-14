@@ -370,6 +370,48 @@
       for (const v of r.querySelectorAll('video')) if (!v.paused && !attached.has(v)) v.pause();
   });
 
+  // --- Resume on reopen ----------------------------------------------------------------------------------------------
+  // Fermata reopens the last page of the addon and resumes the last video with the URL it saved, which VK signs for a
+  // while and for the IP of the phone: in the car (another network, later) that fails, and the reopened page of that
+  // video only stops its own autoplay (a page loaded without a user gesture must not start playback). So when the page
+  // of the last played video opens without a gesture and Fermata does not play that video within a few seconds, it is
+  // handed to the player with the fresh URL of the page, at the saved position.
+  const RESUME_WAIT = 5000;
+  const playing = new Set();
+  api.player.on('progress', e => { if (e?.id) playing.add(e.id); });
+  const resumeOnOpen = async () => {
+    if (navigator.userActivation?.hasBeenActive || !api.library?.recent) return;
+    const opened = Date.now();
+    // The main player and its config come with the page's scripts.
+    let p = null;
+    let cfg = null;
+    for (let i = 0; i < 30 && !cfg; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      p = document.querySelector(`${MAIN} ${PLAYER}`);
+      cfg = p && configOf(p);
+    }
+    const key = cfg && keyOf(p, cfg);
+    if (!key) return;
+    const recent = await api.library.recent().catch(() => []);
+    const last = (Array.isArray(recent) ? recent : []).reduce((a, r) => (!a || (r?.time ?? 0) > (a.time ?? 0) ? r : a), null);
+    if (last?.id !== key) return;
+    await new Promise(r => setTimeout(r, Math.max(0, opened + RESUME_WAIT - Date.now())));
+    if (settings.resume === false || !native() || failed.has(key)) return;
+    if (playing.has(key) || navigator.userActivation?.hasBeenActive || (handed === key && Date.now() - handedAt < 10000)) return;
+    const media = mediaOf(key, configOf(p) || cfg);
+    if (!media) return;
+    api.log.i('Resuming the last video with a fresh URL:', key);
+    for (const r of [p, ...shadowsOf(p)]) for (const v of r.querySelectorAll('video')) v.pause();
+    handed = key;
+    handedAt = Date.now();
+    // Without positionMs the player starts at the saved position.
+    api.player.play([media], { index: 0 }).catch(err => {
+      api.log.e('Resume failed:', err);
+      handed = null;
+    });
+  };
+  if (topFrame) resumeOnOpen().catch(err => api.log.w('Resume on open failed:', err));
+
   // Settings last, once everything above is set up.
   const onSettings = s => {
     settings = s || {};

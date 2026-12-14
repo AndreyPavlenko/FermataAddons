@@ -3,7 +3,7 @@
   "api": 1,
   "name": "VK Video",
   "description": "VK Video in the Fermata player: videos play in the native player, the page player is the fallback.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
   "icon": "icon.xml",
   "site": {
@@ -15,6 +15,10 @@
     {
       "key": "nativePlayer", "type": "bool", "title": "Play in the Fermata player",
       "description": "Off: always play on the page.", "default": true
+    },
+    {
+      "key": "resume", "type": "bool", "title": "Resume the last video",
+      "description": "When Fermata reopens the page of the last played video and cannot resume it (its saved link expired), play it from the saved position with a fresh link.", "default": true
     },
     {
       "key": "theme", "type": "choice", "title": "Theme",
