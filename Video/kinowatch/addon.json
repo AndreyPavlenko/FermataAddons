@@ -3,7 +3,7 @@
   "api": 1,
   "name": "kino.watch",
   "description": "Movies and series from kino.watch.",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
   "icon": "icon.xml",
   "site": {

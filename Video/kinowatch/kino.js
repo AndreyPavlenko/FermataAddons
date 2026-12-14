@@ -179,6 +179,32 @@
   const loaded = new Promise(r => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', r, { once: true }) : r());
   const text = el => el?.textContent.replace(/\s+/g, ' ').trim() || undefined;
 
+  // Fermata reopens the last page of the addon and resumes the last video with the manifest URL it saved, which
+  // kino.watch signs for a day and for the IP it was issued to: a day later, or in the car on another network, the
+  // resume fails with 403. When the page of the last played video opens without a user gesture and Fermata does not
+  // play that video within a few seconds, it is played with the fresh URL of the page, at the saved position.
+  const RESUME_WAIT = 5000;
+  const playing = new Set();
+  api.player.on('progress', e => { if (e?.id) playing.add(e.id); });
+  const resumeOnOpen = async () => {
+    if (navigator.userActivation?.hasBeenActive || !api.library?.recent) return;
+    const opened = Date.now();
+    await loaded;
+    let shell = null;
+    for (let i = 0; i < 20 && !(shell = document.querySelector('.player-shell')); i++) await new Promise(r => setTimeout(r, 500));
+    const main = shell && mainOf(shell);
+    const key = main?.src && keyOf(main.entry);
+    if (!key) return;
+    const recent = await api.library.recent().catch(() => []);
+    const last = (Array.isArray(recent) ? recent : []).reduce((a, r) => (!a || (r?.time ?? 0) > (a.time ?? 0) ? r : a), null);
+    if (last?.id !== key) return;
+    await new Promise(r => setTimeout(r, Math.max(0, opened + RESUME_WAIT - Date.now())));
+    if (playing.has(key) || navigator.userActivation?.hasBeenActive) return;
+    api.log.i('Resuming the last video with a fresh URL:', key);
+    playMain(shell);
+  };
+  if (/^\/item\/view\//.test(location.pathname)) resumeOnOpen().catch(err => api.log.w('Resume on open failed:', err));
+
   // Tool calls are delivered to a hidden page at the tool url, possibly before the DOM is parsed.
   const toolPage = async () => {
     await loaded;
