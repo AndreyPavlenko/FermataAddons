@@ -3,7 +3,7 @@
   "api": 1,
   "name": "YouTube",
   "description": "YouTube with ad skipping, SponsorBlock, best quality selection and background playback.",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
   "icon": "icon.xml",
   "site": {
@@ -15,10 +15,24 @@
   "settings": [
     { "key": "autoHighestQuality", "type": "bool", "title": "Highest video quality", "default": true },
     { "key": "skipAds", "type": "bool", "title": "Skip ads", "default": true },
-    { "key": "backgroundPlay", "type": "bool", "title": "Play in background", "default": false },
+    {
+      "key": "backgroundPlay", "type": "bool", "title": "Play in background", "default": false,
+      "description": "Keep playing when the app is hidden or the screen is off."
+    },
     {
       "key": "sponsorBlock", "type": "multi", "title": "SponsorBlock: skip",
-      "options": ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook", "music_offtopic", "filler"],
+      "description": "Segments skipped automatically, as reported by the SponsorBlock community.",
+      "options": [
+        { "value": "sponsor", "title": "Sponsor" },
+        { "value": "selfpromo", "title": "Unpaid / self-promotion" },
+        { "value": "interaction", "title": "Interaction reminder" },
+        { "value": "intro", "title": "Intro" },
+        { "value": "outro", "title": "Endcards / credits" },
+        { "value": "preview", "title": "Preview / recap" },
+        { "value": "hook", "title": "Hook / greetings" },
+        { "value": "music_offtopic", "title": "Non-music section" },
+        { "value": "filler", "title": "Filler tangent" }
+      ],
       "default": []
     }
   ],

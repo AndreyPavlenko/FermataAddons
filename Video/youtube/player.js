@@ -19,6 +19,7 @@
   let panX = 0;
   let panY = 0;
   let pinch = null;
+  let shownId = null;
 
   const bg = () => !!settings.backgroundPlay;
   const hiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
@@ -52,7 +53,7 @@
       if (video && !video.paused) fullscreen();
       return;
     }
-    fsKey = fsTryKey = null;
+    fsTryKey = null;
     fsTries = 0;
     if (bg()) onHide();
     else if (video && !video.paused) video.pause();
@@ -75,6 +76,7 @@
 
   const session = () => window.navigator.mediaSession && navigator.mediaSession.metadata;
   const canPlay = fn => { const p = ytPlayer(); return !!p && typeof p[fn] === 'function'; };
+  const prevNextBtn = next => { const b = document.querySelectorAll('button.player-middle-controls-prev-next-button')[next ? 1 : 0]; return b && !b.disabled ? b : null; };
 
   // Getters: player.attach reads them on every report, so they follow the video shown.
   const meta = {
@@ -86,8 +88,8 @@
       const id = videoId();
       return d && d.artwork && d.artwork.length ? d.artwork[d.artwork.length - 1].src : id ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : null;
     },
-    get canNext() { return canPlay('nextVideo'); },
-    get canPrev() { return canPlay('previousVideo'); },
+    get canNext() { return canPlay('nextVideo') || !!prevNextBtn(true); },
+    get canPrev() { return canPlay('previousVideo') || !!prevNextBtn(false); },
   };
 
   const requestFs = el => el ? el.requestFullscreen() : Promise.reject(new Error('no element'));
@@ -98,7 +100,7 @@
     return (video && (video.closest('#player-container-id') || video.closest('#movie_player, #shorts-player, .html5-video-player'))) || ytPlayer();
   };
 
-  // A stylesheet with CSS vars on <html>, unlike inline video styles, survives YouTube rewriting the video style.
+  // A stylesheet with CSS vars on the player container, unlike inline video styles, survives YouTube rewriting the video style.
   const ensureStyle = () => {
     if (document.getElementById('__fermata_yt_zoom')) return;
     const s = document.createElement('style');
@@ -110,25 +112,36 @@
       }
       html[data-fermata-zoom] .html5-video-container {
         overflow: visible !important;
+      }
+      html[data-fermata-zoom] :is(#player-container-id, #movie_player, #shorts-player) {
+        overflow: hidden !important;
       }`;
     (document.head || document.documentElement).appendChild(s);
   };
 
+  let zoomEl = null;
+  let zoomFrame = 0;
+  // One write per frame: touchmove fires faster than the display refreshes.
   const applyZoom = () => {
-    const html = document.documentElement;
-    const r = html.style;
-    if (zoom <= 1) {
-      html.removeAttribute('data-fermata-zoom');
-      document.querySelectorAll('video[data-fermata-zoom]').forEach(v => v.removeAttribute('data-fermata-zoom'));
-      ['--fermata-zoom', '--fermata-pan-x', '--fermata-pan-y'].forEach(p => r.removeProperty(p));
-      return;
-    }
-    ensureStyle();
-    html.setAttribute('data-fermata-zoom', '1');
-    r.setProperty('--fermata-zoom', zoom);
-    r.setProperty('--fermata-pan-x', panX + 'px');
-    r.setProperty('--fermata-pan-y', panY + 'px');
-    if (video) video.setAttribute('data-fermata-zoom', '1');
+    if (zoomFrame) return;
+    zoomFrame = requestAnimationFrame(() => {
+      zoomFrame = 0;
+      const html = document.documentElement;
+      const el = zoom > 1 && video ? playerContainer() : null;
+      if (zoomEl && zoomEl !== el) ['--fermata-zoom', '--fermata-pan-x', '--fermata-pan-y'].forEach(p => zoomEl.style.removeProperty(p));
+      zoomEl = el;
+      if (!el) {
+        html.removeAttribute('data-fermata-zoom');
+        document.querySelectorAll('video[data-fermata-zoom]').forEach(v => v.removeAttribute('data-fermata-zoom'));
+        return;
+      }
+      ensureStyle();
+      html.setAttribute('data-fermata-zoom', '1');
+      el.style.setProperty('--fermata-zoom', zoom);
+      el.style.setProperty('--fermata-pan-x', panX + 'px');
+      el.style.setProperty('--fermata-pan-y', panY + 'px');
+      video.setAttribute('data-fermata-zoom', '1');
+    });
   };
 
   const resetZoom = () => {
@@ -208,22 +221,23 @@
   window.addEventListener('touchstart', e => {
     if (canceling) return;
     if (e.touches.length === 2 && video && (pinching || playerContainer()?.contains(e.target))) {
-      swallow(e);
+      e.stopImmediatePropagation();
       if (!pinching) cancelYoutube(e);
       const s = touchSpan(e.touches);
       pinch = { dist: s.dist || 1, mx: s.mx, my: s.my, zoom, panX, panY };
       pinching = true;
-    } else if (pinching) swallow(e);
-  }, opts);
+    } else if (pinching) e.stopImmediatePropagation();
+  }, { capture: true, passive: true });
 
-  window.addEventListener('touchmove', e => {
+  // Added to the player container by attach(): non-passive on window, it would block compositor scrolling everywhere.
+  const onMove = e => {
     if (pinching) swallow(e);
     if (!pinch || e.touches.length !== 2 || !video) return;
     const s = touchSpan(e.touches);
     zoom = Math.max(1, Math.min(8, pinch.zoom * (s.dist / pinch.dist)));
     [panX, panY] = clampPan(pinch.panX + (s.mx - pinch.mx), pinch.panY + (s.my - pinch.my), zoom);
     applyZoom();
-  }, opts);
+  };
 
   const endPinch = e => {
     if (canceling) return;
@@ -258,7 +272,8 @@
   };
   window.addEventListener('resize', reclamp);
   document.addEventListener('fullscreenchange', () => {
-    if (document.fullscreenElement) fsKey = videoId();
+    if (!document.fullscreenElement) return resetZoom();
+    fsKey = videoId();
     reclamp();
   });
 
@@ -307,6 +322,7 @@
     detach();
     if (video && video !== v) video.removeAttribute('data-fermata-zoom');
     attached = video = v;
+    playerContainer()?.addEventListener('touchmove', onMove, opts);
     if (!v.__fermata) {
       v.__fermata = true;
       v.addEventListener('playing', () => { video = v; wasPlaying = true; unmute(v); fullscreen(); });
@@ -328,6 +344,12 @@
   };
 
   const findVideo = () => {
+    const id = videoId();
+    if (id !== shownId) {
+      shownId = id;
+      if (fsKey !== id) fsKey = null; // fullscreenchange may have keyed the new video already
+      resetZoom();
+    }
     if (attached && !attached.isConnected) detach();
     const v = document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video')
       || document.querySelector('video.html5-main-video, #player-container-id video');
@@ -372,8 +394,7 @@
     const p = ytPlayer();
     const fn = next ? 'nextVideo' : 'previousVideo';
     if (p && typeof p[fn] === 'function') return p[fn]();
-    const b = document.querySelectorAll('button.player-middle-controls-prev-next-button');
-    if (b.length > (next ? 1 : 0)) b[next ? 1 : 0].click();
+    prevNextBtn(next)?.click();
   };
 
   // The other commands are done by player.attach.

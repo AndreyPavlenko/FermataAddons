@@ -10,12 +10,16 @@
     loadedKey: null,
     pendingKey: null,
     segments: [],
-    lastSkipKey: null,
+    skipped: new Set(),
     intervalId: null,
     failures: 0,
     retryAt: 0,
   };
   const MAX_FAILURES = 5;
+  const labels = {
+    sponsor: 'Sponsor', selfpromo: 'Self-promotion', interaction: 'Interaction reminder', intro: 'Intro', outro: 'Endcards',
+    preview: 'Preview', hook: 'Hook', music_offtopic: 'Non-music', filler: 'Filler',
+  };
 
   const isActive = () => state.categories.length !== 0;
   const isVideoId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id);
@@ -24,7 +28,7 @@
     state.loadedKey = null;
     state.pendingKey = null;
     state.segments = [];
-    state.lastSkipKey = null;
+    state.skipped.clear();
     state.failures = 0;
     state.retryAt = 0;
   };
@@ -62,7 +66,7 @@
       const end = Number(segment[1]);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
       if (entry.actionType && entry.actionType !== 'skip') continue;
-      normalized.push({ start, end });
+      normalized.push({ start, end, category: entry.category });
     }
     normalized.sort((a, b) => a.start - b.start || b.end - a.end);
     const merged = [];
@@ -127,9 +131,11 @@
       if (current + 0.05 < s.start || current >= s.end - 0.15) continue;
       const target = Math.min(s.end, Number.isFinite(video.duration) ? video.duration : s.end);
       const skipKey = state.videoId + ':' + s.start + ':' + s.end;
-      if (state.lastSkipKey === skipKey && Math.abs(current - target) < 0.5) return;
-      state.lastSkipKey = skipKey;
+      // Once per video: the user may seek back into a segment to watch it.
+      if (state.skipped.has(skipKey)) continue;
+      state.skipped.add(skipKey);
       video.currentTime = target;
+      api.notify('SponsorBlock: skipped ' + (labels[s.category] || s.category));
       return;
     }
   };
@@ -142,7 +148,7 @@
       resetSkipState();
     }
     if (videoId) loadSegments(videoId);
-    skipIfNeeded(document.querySelector('video'));
+    skipIfNeeded(document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video') || document.querySelector('video'));
   };
 
   const configure = s => {
