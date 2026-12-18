@@ -273,8 +273,7 @@
   };
   window.addEventListener('resize', reclamp);
   document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) return resetZoom();
-    fsKey = videoId();
+    if (document.fullscreenElement) fsKey = videoId();
     reclamp();
   });
 
@@ -351,7 +350,6 @@
     if (id !== shownId) {
       shownId = id;
       if (fsKey !== id) fsKey = null; // fullscreenchange may have keyed the new video already
-      resetZoom();
     }
     if (attached && !attached.isConnected) detach();
     const v = document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video')
