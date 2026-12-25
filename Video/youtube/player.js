@@ -448,8 +448,9 @@
   // The other commands are done by player.attach.
   api.player.on('command', c => {
     if (c.cmd === 'pause' || c.cmd === 'stop') {
-      // A pause sent while already paused by hiding, e.g. on car disconnect, is not the user's.
-      if (wasPlaying || c.cmd === 'stop') cut = false;
+      // Also on car disconnect: the page, hidden after it, must not take the earlier pause for its own.
+      cut = false;
+      pausedAt = 0;
       if (c.cmd === 'stop') startId = '';
       cmdPauseAt = Date.now();
       wasPlaying = false;
