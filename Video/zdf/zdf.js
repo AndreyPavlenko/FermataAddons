@@ -135,26 +135,32 @@
 
   let busy = null;
   const start = async id => {
-    if (busy === id) return;
-    busy = id;
+    if (busy?.id === id) return;
+    const request = { id };
+    busy = request;
     try {
       const v = await video(id);
+      if (busy !== request) return;
       const e = await entry(v);
+      if (busy !== request) return;
       if (!e.url) {
         api.log.e('No video url', id, 'fskBlocked', v.availability?.fskBlocked);
         return api.notify(v.availability?.fskBlocked ? 'Video blocked (FSK)' : 'Video unavailable', { error: true });
       }
       document.querySelectorAll(`${PLAYER} video`).forEach(p => p.pause());
       const list = await playlist(v).catch(err => api.log.w('Playlist failed:', err)) ?? [e];
+      if (busy !== request) return;
       await api.player.play(list, { index: list.findIndex(x => x.id === e.id) }).catch(err => {
+        if (busy !== request) return;
         api.log.e('Play failed:', e.url, err);
         api.notify(`Play failed: ${err.message ?? err}`, { error: true });
       });
     } catch (err) {
+      if (busy !== request) return;
       api.log.e('Start failed:', id, err);
       api.notify(`Start failed: ${err.message ?? err}`, { error: true });
     } finally {
-      busy = null;
+      if (busy === request) busy = null;
     }
   };
 

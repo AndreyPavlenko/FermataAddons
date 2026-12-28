@@ -122,9 +122,11 @@
     }
   };
 
-  const skipIfNeeded = video => {
+  const skipIfNeeded = target => {
     // After a navigation, until tick() resets them, the segments are of the previous video.
-    if (!isActive() || !video || video.ended || state.segments.length === 0 || findVideoId() !== state.videoId) return;
+    if (!isActive() || state.segments.length === 0) return;
+    const video = window.__fermataYt?.video;
+    if (!video?.isConnected || video.ended || (target && target !== video) || findVideoId() !== state.videoId) return;
     const current = video.currentTime;
     if (!Number.isFinite(current)) return;
     for (const s of state.segments) {
@@ -148,7 +150,7 @@
       resetSkipState();
     }
     if (videoId) loadSegments(videoId);
-    skipIfNeeded(document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video') || document.querySelector('video'));
+    skipIfNeeded();
   };
 
   const configure = s => {

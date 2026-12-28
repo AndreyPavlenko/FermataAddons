@@ -25,8 +25,8 @@
   const entryOf = src => {
     const list = playlist();
     if (src) return list.find(e => abs(e.manifest) === src) || list.find(e => e.media_id != null && src.includes(`/${e.media_id}.m3u8`));
-    const ep = location.pathname.match(/\/s(\d+)e(\d+)$/);
-    return (ep && list.find(e => e.season == ep[1] && e.episode == ep[2])) || list[0];
+    const ep = location.pathname.match(/\/s(\d+)e(\d+)\/?$/);
+    return (ep && list.find(e => +e.season === +ep[1] && +e.episode === +ep[2])) || list[0];
   };
 
   const keyOf = entry => {

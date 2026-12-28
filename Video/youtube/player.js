@@ -1,11 +1,12 @@
 (() => {
   const api = window.fermata;
   if (!api || window.__fermataYt) return;
-  window.__fermataYt = true;
 
   let settings = {};
   let video = null;
   let attached = null;
+  // SponsorBlock must follow the attached player, not a preview's timeupdate.
+  window.__fermataYt = { get video() { return attached; } };
   let off = null;
   let moveEl = null;
   let quality = null;
