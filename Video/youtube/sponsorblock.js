@@ -3,7 +3,6 @@
   if (!api || window.__fermataSponsorBlock) return;
   window.__fermataSponsorBlock = true;
 
-  const endpoint = 'https://sponsor.ajay.app/api/skipSegments';
   const state = {
     categories: [],
     videoId: null,
@@ -57,32 +56,6 @@
     return isVideoId(id) ? id : null;
   };
 
-  const normalizeSegments = data => {
-    const normalized = [];
-    for (const entry of data) {
-      const segment = entry && entry.segment;
-      if (!Array.isArray(segment) || segment.length < 2) continue;
-      const start = Number(segment[0]);
-      const end = Number(segment[1]);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
-      if (entry.actionType && entry.actionType !== 'skip') continue;
-      normalized.push({ start, end, category: entry.category });
-    }
-    normalized.sort((a, b) => a.start - b.start || b.end - a.end);
-    const merged = [];
-    for (const s of normalized) {
-      const prev = merged[merged.length - 1];
-      if (prev && s.start <= prev.end + 0.05) prev.end = Math.max(prev.end, s.end);
-      else merged.push(s);
-    }
-    return merged;
-  };
-
-  const sha256Prefix = async value => {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
-    return Array.from(digest.slice(0, 2), b => b.toString(16).padStart(2, '0')).join('');
-  };
-
   // Exponential backoff, then no segments for the key.
   const retry = (key, cause) => {
     api.log.d('SponsorBlock unavailable', cause);
@@ -97,26 +70,15 @@
     state.loadedKey = null;
     state.segments = [];
     try {
-      const params = new URLSearchParams({
-        categories: JSON.stringify(state.categories),
-        actionTypes: '["skip"]',
-        service: 'YouTube',
-      });
-      const r = await api.fetch(endpoint + '/' + await sha256Prefix(videoId) + '?' + params, { signal: AbortSignal.timeout(10000) });
-      const data = r.ok ? await r.json() : null;
+      const segments = await window.__fermataSegments(videoId, state.categories, AbortSignal.timeout(10000));
       if (state.pendingKey !== key) return;
-      if (r.ok) {
-        const entry = Array.isArray(data) && data.find(e => e && e.videoID === videoId);
-        state.segments = normalizeSegments(entry && Array.isArray(entry.segments) ? entry.segments : []);
-        state.loadedKey = key;
-      } else if (r.status === 429 || r.status >= 500) {
-        retry(key, r.status);
-      } else {
-        // 404: no segments; any other client error would fail again.
-        state.loadedKey = key;
-      }
+      state.segments = segments;
+      state.loadedKey = key;
     } catch (e) {
-      if (state.pendingKey === key) retry(key, e);
+      if (state.pendingKey !== key) return;
+      // Any other client error would fail again.
+      if (e.status < 500 && e.status !== 429) state.loadedKey = key;
+      else retry(key, e);
     } finally {
       if (state.pendingKey === key) state.pendingKey = null;
     }
