@@ -57,6 +57,7 @@
   // CORS, so they are fetched (without cookies) and parsed once. Relative url() values are made absolute first, as the
   // rules end up in a style of this page.
   const remote = new Map();
+  const remoteFails = new Map();
   const absolute = (text, base) => text.replace(/url\(\s*(['"]?)(?!data:|[a-z]+:|\/\/|#)([^'")]+)\1\s*\)/gi,
     (m, q, u) => `url("${new URL(u, base).href}")`);
   const darkOfSheet = ss => {
@@ -76,7 +77,13 @@
         remote.set(href, darkOf(sheet.cssRules, ss.media.mediaText));
         scheduleDark();
       })
-      .catch(err => api.log.w('Dark theme: no styles of', new URL(href).host, err?.message ?? err));
+      .catch(err => {
+        api.log.w('Dark theme: no styles of', new URL(href).host, err?.message ?? err);
+        // A lost connection must not leave a part of the page light: a few more tries, later each time.
+        const fails = (remoteFails.get(href) ?? 0) + 1;
+        remoteFails.set(href, fails);
+        if (fails <= 3) setTimeout(() => { remote.delete(href); scheduleDark(); }, 5000 * fails);
+      });
     return '';
   };
   let darkStyle = null;
@@ -245,20 +252,44 @@
   // only stopped.
   let clickAt = 0;
   let clickPath = [];
+  // The video of the page at the click, and the one that the click opened.
+  let clickVideo = null;
+  let clickOpened = null;
+  const pageVideo = () => {
+    const v = (location.pathname + location.search).match(/video(-?\d+_\d+)/)?.[1] ?? null;
+    if (v && v !== clickVideo && Date.now() - clickAt <= 30000) clickOpened ??= v;
+    return v;
+  };
   document.addEventListener('click', e => {
     if (!e.isTrusted || e.composedPath().some(n => n.id === 'fermata-car-keyboard')) return;
+    const v = pageVideo();
+    // A tap on the page that is still loading keeps the click that opened it.
+    if (!v || v !== clickOpened) { clickVideo = v; clickOpened = null; }
     clickAt = Date.now();
     clickPath = e.composedPath().filter(n => n instanceof Element && n !== document.body && n !== document.documentElement);
   }, true);
   const userStarted = p => {
-    if (Date.now() - clickAt > 5000) return false;
-    if (isMain(p)) return true;
+    const age = Date.now() - clickAt;
+    if (isMain(p)) {
+      // On a slow network the player of the opened page comes late: the click counts longer for the first video it
+      // opened, not for the next ones, which the page starts by itself.
+      const v = pageVideo();
+      return age <= 5000 || (age <= 30000 && !!v && v === clickOpened);
+    }
+    if (age > 5000) return false;
     // The tapped element, or the link or card around it, holds this player.
     const card = clickPath.find(n => n.localName === 'a' || n.hasAttribute?.('data-testid'));
     return clickPath.includes(p) || !!card?.contains(p);
   };
 
-  const failed = new Set();
+  // Videos that the Fermata player failed to start (when): the page plays them, until the user starts one again later.
+  const failed = new Map();
+  const isFailed = (key, p) => {
+    if (!failed.has(key)) return false;
+    if (Date.now() - failed.get(key) < 30000 || !userStarted(p)) return true;
+    failed.delete(key);
+    return false;
+  };
   const attached = new Map();
   const attach = (video, p) => {
     if (attached.has(video)) return;
@@ -302,7 +333,7 @@
     }
     const decide = decision => seen.set(video, { started, at: Date.now(), decision });
     const key = keyOf(p, cfg);
-    const media = key && native() && !failed.has(key) ? mediaOf(key, cfg) : null;
+    const media = key && native() && !isFailed(key, p) ? mediaOf(key, cfg) : null;
     if (!media) {
       decide('page');
       // Not muted feed previews.
@@ -320,7 +351,7 @@
     api.player.play([media], { index: 0 }).catch(err => {
       api.log.e('Play failed:', err);
       api.notify(`Play failed, playing on the page: ${err?.message ?? err}`, { error: true });
-      failed.add(key);
+      failed.set(key, Date.now());
       handed = null;
       decide('page');
       attach(video, p);
