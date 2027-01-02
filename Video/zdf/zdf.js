@@ -10,7 +10,7 @@
   const HLS = 'h264_aac_ts_http_m3u8_http';
   const MP4 = 'h264_aac_mp4_http_na_na';
   const QUALITY = ['fhd', 'hd', 'veryhigh', 'high', 'med', 'low'];
-  const VIDEO = 'canonical title availability { fskBlocked } teaser { image { list } } episodeInfo { seasonNumber episodeNumber } currentMedia { nodes { ptmdTemplate } }';
+  const VIDEO = 'canonical title availability { fskBlocked } teaser { image { list } } episodeInfo { seasonNumber episodeNumber } currentMedia { nodes { ptmdTemplate ... on VodMedia { vodMediaType } } }';
   const BY_CANONICAL = `query VideoByCanonical($canonical: String!) { videoByCanonical(canonical: $canonical) { ${VIDEO} smartCollection { canonical title } } }`;
   const SEASON = `query Season($canonical: String!, $seasonIndex: Int, $after: Cursor) { smartCollectionByCanonical(canonical: $canonical) { ... on ISeriesSmartCollection { seasons(first: 1, offset: $seasonIndex) { nodes { number episodes(first: 100, after: $after) { nodes { ${VIDEO} } pageInfo { hasNextPage endCursor } } } } } } }`;
 
@@ -91,7 +91,9 @@
   const entry = async (v, series = v.smartCollection) => {
     const title = v.title ?? '';
     const ep = series?.title && v.episodeInfo && !title.startsWith(series.title);
-    const t = v.currentMedia?.nodes?.[0]?.ptmdTemplate;
+    // The sign language version (DGS) may come first.
+    const media = v.currentMedia?.nodes ?? [];
+    const t = (media.find(m => m.vodMediaType === 'DEFAULT') ?? media[0])?.ptmdTemplate;
     const s = v.availability?.fskBlocked || !t ? null : await stream(t);
     return {
       id: v.canonical,
@@ -135,26 +137,32 @@
 
   let busy = null;
   const start = async id => {
-    if (busy === id) return;
-    busy = id;
+    if (busy?.id === id) return;
+    const request = { id };
+    busy = request;
     try {
       const v = await video(id);
+      if (busy !== request) return;
       const e = await entry(v);
+      if (busy !== request) return;
       if (!e.url) {
         api.log.e('No video url', id, 'fskBlocked', v.availability?.fskBlocked);
         return api.notify(v.availability?.fskBlocked ? 'Video blocked (FSK)' : 'Video unavailable', { error: true });
       }
       document.querySelectorAll(`${PLAYER} video`).forEach(p => p.pause());
       const list = await playlist(v).catch(err => api.log.w('Playlist failed:', err)) ?? [e];
+      if (busy !== request) return;
       await api.player.play(list, { index: list.findIndex(x => x.id === e.id) }).catch(err => {
+        if (busy !== request) return;
         api.log.e('Play failed:', e.url, err);
         api.notify(`Play failed: ${err.message ?? err}`, { error: true });
       });
     } catch (err) {
+      if (busy !== request) return;
       api.log.e('Start failed:', id, err);
       api.notify(`Start failed: ${err.message ?? err}`, { error: true });
     } finally {
-      busy = null;
+      if (busy === request) busy = null;
     }
   };
 

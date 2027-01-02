@@ -246,7 +246,7 @@ The background must register its handlers, `player.on` listeners included, synch
 | `settings` | `get()`, `set(key, value)` | `get` (no secrets) | yes | yes |
 | `storage` | `get`, `set`, `remove`, `keys` | own scope | shared with `background` | shared with `app` |
 | `fetch` | `fetch(url, init)` | yes | yes | yes |
-| `player` | `play`, `attach`, `report`, `on` | yes | yes | `play`, `on('progress' \| 'stopped')` |
+| `player` | `play`, `attach`, `report`, `on` | yes | yes | `play`, `on('progress' \| 'stopped' \| 'error')` |
 | `library` | `position(id)`, `recent()` | yes | yes | yes |
 | `download` | `start(media)`, `source(fn)` | yes | yes | `start` |
 | `home` | `set(rows)`, `onRefresh(fn)` | `set` | `set` | yes |
@@ -279,6 +279,7 @@ interface Media {
   url?: string;                      // http(s) stream URL; omitted: the background resolve(id) is called on play
   headers?: Record<string, string>;  // HTTP headers of the player and the download, at most 32
   subtitles?: { url: string; lang: string; label?: string }[];
+  skip?: { startMs: number; endMs: number }[]; // ranges jumped over once, e.g. sponsors, at most 1000; see has('skip')
   endMs?: number;                    // epoch ms a live programme ends at
   link?: string;                     // home rows: a site.origins or https://<id>.addon/ URL, or an addon-<id>:// media id
   data?: unknown;                    // opaque JSON, echoed back in the player events
@@ -291,7 +292,7 @@ URLs must be `http://` or `https://`; LAN hosts are allowed. An invalid `artwork
 ### info, on, log, notify
 
 - `fermata.info`: `{ id, version, api, app, platform, context, locale, car, dark, features }`. `context` is `site`, `app` or `background`; `locale`, `car` and `dark` stay current.
-- `fermata.has(feature)`: whether `info.features` has `feature`, for example `media` in a background page of an addon with `media`.
+- `fermata.has(feature)`: whether `info.features` has `feature`, for example `media` in a background page of an addon with `media`. `skip`, in every context: the app supports `Media.skip` and `player.on('error')` (Fermata newer than 3.0.0).
 - `fermata.on('settings', cb)`: the settings changed; `cb(settings)`. `on('env', cb)`: `cb({ locale, car, dark })`. `on('visible', cb)` (`site`, `app`): `cb(shown)`.
 - `fermata.log.d | i | w | e(...args)`: to the app log.
 - `fermata.notify(text, { error })`: a snackbar, or a car-safe banner; the host prefixes the text with the addon name.
@@ -313,6 +314,7 @@ URLs must be `http://` or `https://`; LAN hosts are allowed. An invalid `artwork
 - `player.on('command', cb)` (`site`, `app`): `cb({ cmd, value })`; `cmd` can also be `next` or `prev`, which `attach` leaves to the page.
 - `player.on('progress', cb)`: `cb({ id, positionMs, durationMs, data })` at playback start, then every 15 seconds of playback of the addon media.
 - `player.on('stopped', cb)`: `cb({ id, positionMs, durationMs, data, next })`; `next` is the `id` of the next addon media, or `null`.
+- `player.on('error', cb)`: `cb({ id, data })` when the addon media could not be opened or played in the native player. Older apps throw a `TypeError` for this event: subscribe only if `fermata.has('skip')`.
 
 ### Restore
 
@@ -330,7 +332,7 @@ A page loaded without a user gesture (reopened on startup, or opened by a link, 
 - `library.position(id)`: the saved position in ms of the addon media `id`. `library.recent()`: `[{ id, positionMs, durationMs, time }]` of the addon media only.
 - `download.start(media)`: opens the download screen for `media` (with `url`).
 - `download.source(fn)` (`site`, `app`): `fn()` returns, possibly async, the `Media` of the page, or `null`. Register it on every page; the app calls `fn()` on registration and on URL changes, and shows the Download action while it returns a media. Register it again when the video appears or disappears without a URL change.
-- `home.set(rows)`: `rows` is `[{ id, title, items: Media[] }]`, at most 5 rows of 30 items. Only `[]` clears the rows; invalid rows (blank `id` or `title`, no valid items) are skipped, and the call fails only when non-empty `rows` yield no valid row, so a changed site never wipes them. `artwork` may be any `http(s)` URL. A `link` must be an `https://<id>.addon/` URL for `app` addons, a `site.origins` URL for `site` addons, or an `addon-<id>://` media ID; other links are dropped. An item without `link` opens its media when the addon has `media`. The `url`, `headers`, `subtitles`, and `data` fields of home items are dropped, since a home item opens its link.
+- `home.set(rows)`: `rows` is `[{ id, title, items: Media[] }]`, at most 5 rows of 30 items. Only `[]` clears the rows; invalid rows (blank `id` or `title`, no valid items) are skipped, and the call fails only when non-empty `rows` yield no valid row, so a changed site never wipes them. `artwork` may be any `http(s)` URL. A `link` must be an `https://<id>.addon/` URL for `app` addons, a `site.origins` URL for `site` addons, or an `addon-<id>://` media ID; other links are dropped. An item without `link` opens its media when the addon has `media`. The `url`, `headers`, `subtitles`, `skip`, and `data` fields of home items are dropped, since a home item opens its link.
 - `home.onRefresh(fn)` (`background`, requires `home` without `refresh`): called periodically; `fn` calls `home.set` or returns the rows.
 
 ### media, search (background)
@@ -339,7 +341,7 @@ A page loaded without a user gesture (reopened on startup, or opened by a link, 
 fermata.media.provide({
   children(parentId) {},   // Media[]: the root (no parentId) or a folder
   item(id) {},             // Media | null
-  resolve(id) {},          // { url, headers?, subtitles? }: called on play for a media without url
+  resolve(id) {},          // { url, headers?, subtitles?, skip? }: called on play for a media without url
   epg(id, timeMs) {},      // optional: { window?, start?, end?, title? } | null
   archive(id, startMs) {}, // optional: { url, start, end }
 });
