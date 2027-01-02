@@ -3,14 +3,16 @@
   "api": 1,
   "name": "YouTube",
   "description": "YouTube with ad skipping, SponsorBlock, best quality selection and background playback.",
-  "version": "1.1.10",
+  "version": "1.2.1",
   "homepage": "https://github.com/AndreyPavlenko/FermataAddons",
   "icon": "icon.xml",
   "site": {
     "entry": "https://m.youtube.com/",
     "origins": ["*.youtube.com"],
-    "scripts": ["player.js", "sponsorblock.js", "keyboard.js"]
+    "scripts": ["segments.js", "player.js", "sponsorblock.js", "keyboard.js"]
   },
+  "background": ["segments.js", "bg.js"],
+  "media": { "listed": false },
   "hosts": ["sponsor.ajay.app"],
   "settings": [
     { "key": "autoHighestQuality", "type": "bool", "title": "Highest video quality", "default": true },
@@ -18,6 +20,10 @@
     {
       "key": "backgroundPlay", "type": "bool", "title": "Play in background", "default": false,
       "description": "Keep playing when the app is hidden or the screen is off."
+    },
+    {
+      "key": "nativePlayer", "type": "bool", "title": "Play in Fermata player", "default": false,
+      "description": "Two subtitle tracks, auto-generated subtitles and translation. Videos are not added to the YouTube history. Videos that cannot be played there open in the web player. Requires Fermata newer than 3.0.0."
     },
     {
       "key": "sponsorBlock", "type": "multi", "title": "SponsorBlock: skip",

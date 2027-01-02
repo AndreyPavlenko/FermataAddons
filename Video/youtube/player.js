@@ -1,11 +1,12 @@
 (() => {
   const api = window.fermata;
   if (!api || window.__fermataYt) return;
-  window.__fermataYt = true;
 
   let settings = {};
   let video = null;
   let attached = null;
+  // SponsorBlock must follow the attached player, not a preview's timeupdate.
+  window.__fermataYt = { get video() { return attached; } };
   let off = null;
   let moveEl = null;
   let quality = null;
@@ -24,6 +25,17 @@
   let panY = 0;
   let pinch = null;
   let shownId = null;
+  let request = 0;
+  let openedId = '';
+  let openedAt = 0;
+  // Videos the native player refused (0) or failed to play (when): the page plays them instead.
+  const failed = new Map();
+
+  // Without the feature, on an old Fermata, everything stays in the page.
+  const isNative = id => !!id && settings.nativePlayer && api.has('skip') && location.pathname === '/watch' && !failed.has(id);
+  // Failed under the native player's screen: the page waits for a tap.
+  const isHeld = id => failed.get(id) > 0 && lastTap <= failed.get(id);
+  const isBlocked = id => isNative(id) || isHeld(id);
 
   const bg = () => !!settings.backgroundPlay;
   const hiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
@@ -37,7 +49,7 @@
     });
   });
   const resumeBg = v => {
-    if (!v || !bg() || !v.paused || v.ended) return;
+    if (!v || !bg() || !v.paused || v.ended || isBlocked(videoId())) return;
     if (Date.now() - lastTap <= 1000 || Date.now() - cmdPauseAt <= 1000) return;
     v.play()?.catch(() => {});
   };
@@ -91,7 +103,9 @@
   let startAt = 0;
   let startChecks = 0;
   const armStart = () => {
-    startId = location.pathname.startsWith('/shorts/') ? '' : videoId();
+    const id = videoId();
+    if (isBlocked(id)) return;
+    startId = location.pathname.startsWith('/shorts/') ? '' : id;
     startAt = Date.now();
     startChecks = 0;
   };
@@ -302,7 +316,7 @@
 
   const fullscreen = () => {
     const key = videoId();
-    if (!key || key === fsKey || location.pathname.startsWith('/shorts/') || document.fullscreenElement) return;
+    if (!key || isBlocked(key) || key === fsKey || location.pathname.startsWith('/shorts/') || document.fullscreenElement) return;
     if (fsTryKey !== key) { fsTryKey = key; fsTries = 0; }
     if (fsTries >= 3) return;
     fsTries++;
@@ -373,14 +387,62 @@
     off = api.player.attach(v, meta);
   };
 
+  // Inside the player only: a preview elsewhere may have the same class.
+  const mainVideo = () => document.querySelector('#movie_player video.html5-main-video') || document.querySelector('#player-container-id video');
+
+  const handOff = v => {
+    const id = videoId();
+    v.pause();
+    if (isHeld(id)
+      // A page reopened at startup must not replace the resumed media.
+      || navigator.userActivation?.hasBeenActive === false
+      // YouTube restarting its video must not reopen the player.
+      || (id === openedId && lastTap <= openedAt)) return;
+    openedId = id;
+    openedAt = Date.now();
+    const n = ++request;
+    // A superseded request is not a failure.
+    api.runtime.call('play', id).catch(e => { if (n === request) fallBack(id, e.message); });
+  };
+
+  const fallBack = (id, reason) => {
+    api.log.w('Native playback failed', id, reason);
+    api.notify(reason, { error: true });
+    failed.set(id, 0);
+    const v = shown && !realHidden() && videoId() === id && mainVideo();
+    if (!v) return;
+    attach(v);
+    v.play()?.catch(() => {});
+  };
+
+  document.addEventListener('play', e => {
+    if (isBlocked(videoId()) && e.target === mainVideo()) handOff(e.target);
+  }, true);
+
+  // The listeners of a detached video stay: they must have nothing to resume.
+  const release = () => {
+    detach();
+    clearQuality();
+    startId = '';
+    wasPlaying = cut = false;
+  };
+
   const findVideo = () => {
     const id = videoId();
     if (id !== shownId) {
       shownId = id;
       if (fsKey !== id) fsKey = null; // fullscreenchange may have keyed the new video already
     }
+    if (isBlocked(id)) {
+      release();
+      // The play event may have preceded the settings or the change of the URL.
+      const v = mainVideo();
+      if (v && !v.paused) handOff(v);
+      return;
+    }
     if (attached && !attached.isConnected) detach();
-    const v = document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video')
+    const v = (location.pathname === '/watch' && mainVideo())
+      || document.querySelector('#movie_player video.html5-main-video, #shorts-player video.html5-main-video')
       || document.querySelector('video.html5-main-video, #player-container-id video');
     if (v) attach(v);
     if (startId) {
@@ -448,8 +510,9 @@
   // The other commands are done by player.attach.
   api.player.on('command', c => {
     if (c.cmd === 'pause' || c.cmd === 'stop') {
-      // A pause sent while already paused by hiding, e.g. on car disconnect, is not the user's.
-      if (wasPlaying || c.cmd === 'stop') cut = false;
+      // Also on car disconnect: the page, hidden after it, must not take the earlier pause for its own.
+      cut = false;
+      pausedAt = 0;
       if (c.cmd === 'stop') startId = '';
       cmdPauseAt = Date.now();
       wasPlaying = false;
@@ -458,8 +521,16 @@
   // progress arrives via evaluateJavascript, which carries user activation for fullscreen on resume.
   api.player.on('progress', () => { if (video && !video.paused) fullscreen(); });
 
+  if (api.has('skip')) api.player.on('error', e => {
+    const id = /^native:([\w-]{11})$/.exec(e.id)?.[1];
+    if (id) failed.set(id, Date.now());
+  });
+
   const configure = s => {
+    const was = !!settings.nativePlayer;
     settings = s || {};
+    // Every settings change is broadcast.
+    if (was !== !!settings.nativePlayer) failed.clear();
     if (!settings.autoHighestQuality) clearQuality();
     findVideo();
   };
